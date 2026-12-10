@@ -223,12 +223,12 @@ function sha(value: string) {
   return crypto.createHash("sha256").update(value).digest("hex");
 }
 
-/** Supabase hands out OAuth clients on request; one is kept per redirect URI. */
-async function ensureClient(admin: SupabaseClient, def: ConnectorDef, redirect: string) {
-  const row = await loadRow(admin, def.service);
-  if (row?.client_id && row.client_redirect === redirect) {
-    return { clientId: row.client_id, clientSecret: decrypt(row.client_secret_enc) };
-  }
+/**
+ * Supabase hands out OAuth clients on request, but forgets one that has not
+ * been used within minutes ("Unrecognized client_id"). So every consent gets a
+ * fresh client; the one that completes is kept, and refreshes use it.
+ */
+async function registerClient(def: ConnectorDef, redirect: string) {
   const response = await fetch(def.registerUrl as string, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -242,12 +242,6 @@ async function ensureClient(admin: SupabaseClient, def: ConnectorDef, redirect: 
   });
   const body = (await response.json().catch(() => ({}))) as { client_id?: string; client_secret?: string; error?: string };
   if (!response.ok || !body.client_id) throw new Error(body.error || `Could not register with ${def.name}.`);
-  await saveRow(admin, {
-    service: def.service,
-    client_id: body.client_id,
-    client_secret_enc: encrypt(body.client_secret ?? null),
-    client_redirect: redirect
-  });
   return { clientId: body.client_id, clientSecret: body.client_secret ?? null };
 }
 
@@ -258,12 +252,18 @@ export async function consentUrl(admin: SupabaseClient, def: ConnectorDef, origi
   const verifier = crypto.randomBytes(32).toString("base64url");
   const challenge = crypto.createHash("sha256").update(verifier).digest("base64url");
   const redirect = def.kind === "google" ? googleRedirectUri(origin) : connectorRedirectUri(origin);
+  const client = def.kind === "dcr" ? await registerClient(def, redirect) : null;
+  // The pending consent carries its own client, so an unfinished link can never
+  // replace the client a live connection refreshes with.
+  const pendingVerifier = client
+    ? JSON.stringify({ v: verifier, c: client.clientId, s: encrypt(client.clientSecret) })
+    : verifier;
 
   const { error } = await admin.from("agent_oauth_states").insert({
     state_hash: sha(state),
     service: def.service,
     user_id: userId,
-    code_verifier: verifier,
+    code_verifier: pendingVerifier,
     redirect_uri: redirect,
     expires_at: new Date(Date.now() + 15 * 60_000).toISOString()
   });
@@ -284,7 +284,7 @@ export async function consentUrl(admin: SupabaseClient, def: ConnectorDef, origi
     return `https://accounts.google.com/o/oauth2/v2/auth?${params}`;
   }
 
-  const client = await ensureClient(admin, def, redirect);
+  if (!client) throw new Error("No client.");
   const params = new URLSearchParams({
     client_id: client.clientId,
     redirect_uri: redirect,
@@ -356,6 +356,13 @@ export async function completeConsent(admin: SupabaseClient, state: string, code
   if (!def) throw new Error("Unknown connector.");
 
   const previous = await loadRow(admin, def.service);
+  let verifier = pending.code_verifier as string;
+  let pendingClient: { c: string; s: string | null } | null = null;
+  if (def.kind === "dcr") {
+    const parsed = JSON.parse(verifier);
+    verifier = parsed.v;
+    pendingClient = { c: parsed.c, s: parsed.s ?? null };
+  }
   let body: TokenBody;
   let account: string | null = null;
 
@@ -366,18 +373,18 @@ export async function completeConsent(admin: SupabaseClient, state: string, code
       client_secret: process.env.GOOGLE_OAUTH_CLIENT_SECRET as string,
       redirect_uri: pending.redirect_uri,
       grant_type: "authorization_code",
-      code_verifier: pending.code_verifier
+      code_verifier: verifier
     });
     account = emailFromIdToken(body.id_token);
   } else {
     const form: Record<string, string> = {
       code,
-      client_id: previous?.client_id as string,
+      client_id: pendingClient?.c as string,
       redirect_uri: pending.redirect_uri,
       grant_type: "authorization_code",
-      code_verifier: pending.code_verifier
+      code_verifier: verifier
     };
-    const secret = decrypt(previous?.client_secret_enc);
+    const secret = decrypt(pendingClient?.s);
     if (secret) form.client_secret = secret;
     body = await postToken(def.tokenUrl as string, form);
     account = await supabaseAccount(body.access_token as string);
@@ -392,6 +399,9 @@ export async function completeConsent(admin: SupabaseClient, state: string, code
     refresh_token_enc: encrypt(refresh),
     expires_at: new Date(Date.now() + (body.expires_in ?? 3600) * 1000).toISOString(),
     connected_by: pending.user_id,
+    ...(pendingClient
+      ? { client_id: pendingClient.c, client_secret_enc: pendingClient.s, client_redirect: pending.redirect_uri }
+      : {}),
     connected_at: new Date().toISOString(),
     last_error: null
   });
