@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/serverAuth";
 import { exchangeCodeForTokens, verifyOAuthState } from "@/lib/googleDrive";
+import { STATE_PREFIX } from "@/lib/agentConnectors";
+import { finishConnector } from "@/lib/connectorCallback";
 
 function backTo(request: Request, params: Record<string, string>) {
   const url = new URL("/", new URL(request.url).origin);
@@ -17,6 +19,9 @@ export async function GET(request: Request) {
   const code = url.searchParams.get("code");
   const state = url.searchParams.get("state");
   const oauthError = url.searchParams.get("error");
+
+  // The family bot's Google connector shares this registered redirect URI.
+  if (state?.startsWith(STATE_PREFIX)) return finishConnector(request);
 
   if (oauthError) {
     return backTo(request, { drive: "error", message: "Google access was declined." });

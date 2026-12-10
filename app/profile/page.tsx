@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { AppLoading, SetupNotice } from "@/components/SetupNotice";
 import { DriveArchiveCard } from "@/components/expenses/DriveArchiveCard";
 import { VehicleSettingsCard } from "@/components/VehicleSettingsCard";
+import { ConnectorsCard } from "@/components/ConnectorsCard";
 import { Button } from "@/components/ui/Button";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import { useAuthUser } from "@/lib/useAuthUser";
@@ -73,6 +74,8 @@ export default function ProfilePage() {
         <DriveArchiveCard pendingCount={pendingDriveCount} isAdmin={isAdmin} />
 
         {isAdmin ? <VehicleSettingsCard userId={user.id} /> : null}
+
+        <ConnectorsCard isAdmin={isAdmin} />
 
         <section className="rounded-[20px] border border-border bg-surface p-3.5 shadow-card">
           <div className="flex items-center gap-3">
