@@ -12,7 +12,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  * Server-only: this module reads secrets.
  */
 
-export type ConnectorKind = "google" | "dcr" | "token";
+export type ConnectorKind = "google" | "dcr" | "token" | "credentials";
 
 export type ConnectorDef = {
   service: string;
@@ -53,6 +53,15 @@ export const CONNECTORS: ConnectorDef[] = [
     tokenUrl: "https://api.supabase.com/v1/oauth/token",
     registerUrl: "https://api.supabase.com/platform/oauth/apps/register",
     mcpUrl: `https://mcp.supabase.com/mcp${SUPABASE_REF ? `?project_ref=${SUPABASE_REF}` : ""}`
+  },
+  {
+    // iCloud has no OAuth for third parties: the owner makes an app-specific
+    // password at appleid.apple.com and types it into the platform's own form
+    // (/connect/apple), never into a chat. CalDAV takes it as Basic auth.
+    service: "apple",
+    name: "Apple iCloud",
+    detail: "Family calendar",
+    kind: "credentials"
   },
   {
     service: "vercel",
@@ -127,6 +136,14 @@ export function verifyInvite(token: string, service: string) {
   } catch {
     return false;
   }
+}
+
+/** The same signed invite, minted by the server (for a form the owner opens from Profile). */
+export function signInvite(service: string, minutes: number) {
+  const key = process.env.AGENT_KEY;
+  if (!key) throw new Error("AGENT_KEY is not set.");
+  const payload = Buffer.from(JSON.stringify({ s: service, e: Date.now() + minutes * 60_000 })).toString("base64url");
+  return `${payload}.${crypto.createHmac("sha256", key).update(payload).digest("base64url")}`;
 }
 
 // ---------------------------------------------------------------- rows
@@ -248,6 +265,9 @@ async function registerClient(def: ConnectorDef, redirect: string) {
 /** Where to send the browser to grant access. */
 export async function consentUrl(admin: SupabaseClient, def: ConnectorDef, origin: string, userId: string | null) {
   if (def.kind === "token") throw new Error(`${def.name} is connected from the bot, not from a link.`);
+  if (def.kind === "credentials") {
+    return `${origin}/connect/${def.service}?t=${signInvite(def.service, 30)}`;
+  }
   const state = STATE_PREFIX + crypto.randomBytes(24).toString("base64url");
   const verifier = crypto.randomBytes(32).toString("base64url");
   const challenge = crypto.createHash("sha256").update(verifier).digest("base64url");
@@ -473,6 +493,38 @@ export async function storeToken(admin: SupabaseClient, service: string, token: 
     service,
     account,
     access_token_enc: encrypt(token),
+    refresh_token_enc: null,
+    expires_at: null,
+    connected_at: new Date().toISOString(),
+    last_error: null
+  });
+}
+
+/**
+ * Checks an Apple ID + app-specific password against iCloud CalDAV and, if
+ * iCloud accepts them, stores them encrypted. Wrong ones are never saved.
+ */
+export async function storeAppleCredentials(admin: SupabaseClient, appleId: string, password: string) {
+  const id = appleId.trim();
+  const pass = password.replace(/s+/g, "");
+  if (!id || !pass) throw new Error("Enter the Apple ID and the app-specific password.");
+  const response = await fetch("https://caldav.icloud.com/", {
+    method: "PROPFIND",
+    headers: {
+      Authorization: `Basic ${Buffer.from(`${id}:${pass}`).toString("base64")}`,
+      Depth: "0",
+      "Content-Type": "application/xml; charset=utf-8"
+    },
+    body: '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:current-user-principal/></d:prop></d:propfind>'
+  });
+  if (response.status === 401 || response.status === 403) {
+    throw new Error("iCloud did not accept that Apple ID and password. Use an app-specific password, not your normal one.");
+  }
+  if (response.status !== 207) throw new Error(`iCloud answered ${response.status}. Try again in a minute.`);
+  await saveRow(admin, {
+    service: "apple",
+    account: id,
+    access_token_enc: encrypt(`${id}:${pass}`),
     refresh_token_enc: null,
     expires_at: null,
     connected_at: new Date().toISOString(),

@@ -8,7 +8,7 @@ export type Connector = {
   service: string;
   name: string;
   detail: string;
-  kind: "google" | "dcr" | "token";
+  kind: "google" | "dcr" | "token" | "credentials";
   connected: boolean;
   account: string | null;
   connectedAt: string | null;
