@@ -57,7 +57,7 @@ export const CONNECTORS: ConnectorDef[] = [
   {
     service: "vercel",
     name: "Vercel",
-    detail: "Builds and deploys",
+    detail: "Builds and deploys, through the Vercel login on the home PC",
     kind: "token"
   }
 ];
