@@ -3,31 +3,25 @@ set -e
 
 branch="$(git branch --show-current)"
 
-if [ "$branch" = "staging" ]; then
-  git push origin staging
-  exit 0
-fi
-
+# One branch, main, which is production. Every commit there is pushed at once.
 if [ "$branch" = "main" ]; then
-  # A promote pushes main by hand, deliberately. Never automatic.
+  git push origin main
   exit 0
 fi
 
-# Anything else is a branch that should not exist. A remote session is handed a
-# claude/<slug> branch by its harness and commits land there silently: the push
-# succeeds, the preview never moves, and the work looks finished from that side.
-# So carry the commit over to staging rather than leaving it stranded.
-if git merge-base --is-ancestor staging HEAD 2>/dev/null; then
-  echo "post-commit: on '$branch', which should not exist. Moving to staging." >&2
-  git branch -f staging HEAD
-  git checkout staging
+# Anything else is a branch that should not exist (a remote harness's
+# claude/<slug>). Carry the commit over to main rather than leaving it stranded.
+if git merge-base --is-ancestor main HEAD 2>/dev/null; then
+  echo "post-commit: on '$branch', which should not exist. Moving to main." >&2
+  git branch -f main HEAD
+  git checkout main
   git branch -D "$branch" >/dev/null 2>&1 || true
-  git push origin staging
-  echo "post-commit: committed and pushed to staging; '$branch' deleted." >&2
+  git push origin main
+  echo "post-commit: committed and pushed to main; '$branch' deleted." >&2
   exit 0
 fi
 
-echo "post-commit: on '$branch', which should not exist, and staging is NOT an" >&2
-echo "  ancestor of it — moving it automatically would rewrite staging." >&2
-echo "  Rebase this work onto staging by hand, then push staging." >&2
+echo "post-commit: on '$branch', which should not exist, and main is NOT an" >&2
+echo "  ancestor of it — moving it automatically would rewrite main." >&2
+echo "  Rebase this work onto main by hand, then push main." >&2
 exit 0

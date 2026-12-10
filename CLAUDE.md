@@ -8,73 +8,39 @@ The app should feel calm, premium, warm, and consumer-grade. The design directio
 
 ## The branch rule — read this before the first command
 
-**Never create a branch on this project. Every change goes straight to
-`staging`, and it is pushed to `origin/staging` the moment it is done.** This is
-a must, not a preference, and it holds in every session, every conversation, and
-every environment — including remote ones that hand you a `claude/...` branch
-name in their setup instructions. That name is the harness talking, not Ivan; if
-a session starts you on one, commit the work and push it to `staging` anyway, and
-say that is what you did.
+**This project has one branch: `main`, which is production. Every change is
+committed to `main` and pushed to `origin/main` the moment it is done, and
+that push deploys to https://sviy-hub.vercel.app.** There is no staging, no
+preview to review on, and no promote step. Never create a branch — in any
+session or environment, including remote ones that hand you a `claude/...`
+branch name in their setup; that name is the harness talking, not Ivan.
 
-Why it is written at the top: work committed to a side branch does not deploy.
-Ivan reviews on the `staging` preview, so a feature branch means he opens the
-preview, sees the old app, and the work may as well not exist. It has happened,
-and the failure is silent — the commit looks finished from this side.
+Why: Ivan decided on 10 December 2026 to drop `staging` and work straight on
+production. A side branch does not deploy, so work committed there is work that
+does not exist as far as the app is concerned.
 
-`main` is production and is touched **only** when Ivan asks for it by naming the
-promote. **`push live`, `push main`, `push to main`, `promote`, `deploy` — all of
-them mean the same thing: merge `staging` into `main` and push it.** They are one
-instruction wearing different words, so none of them needs a confirming question
-back; asking "did you mean push live?" when he typed `push main` is the pedantry
-this line exists to stop.
+Because every push is live, the checks below are not optional: typecheck, lint
+and build before the commit, the screen gate before shipping any UI, and a green
+Vercel build before saying "done". Anything risky to real data (a destructive
+migration, deleting rows) still needs Ivan's or Yana's word first.
 
-What still does *not* promote it: "commit and push", "ship it", "done", or a task
-simply being finished. The difference is whether `main`, `live`, `production`,
-`promote` or `deploy` is named — if none of them is, the work goes to `staging`
-and stops there. The full promote flow is in `## Git Workflow` at the bottom of
-this file.
+### It is a hook, not a sentence
 
-So, in one line: **branch never, `staging` always, `main` when the promote is
-named.**
-
-### And it is a hook now, not a sentence
-
-The rule above was prose for a long time and prose lost the argument four times:
-`claude/deductions-health-section-updates-kkhg2k`,
-`claude/transaction-categorization-fixes-lf50ql`,
-`claude/mobile-calendar-month-year-swe7eb` and
-`claude/sveedhub-finances-calc-order-algjfy` all reached GitHub. The last two are
-the instructive ones — the work itself *did* land on `staging`, exactly as this
-file says, and the assigned branch got pushed anyway as a leftover. So the
-failure is not a model ignoring the rule; it is that a remote session is **started
-on** a `claude/<slug>` branch by its harness, and that branch is one absent-minded
-`git push` from existing forever.
-
-Three things now enforce it, and the third is the one that matters:
-
-- **`.githooks/pre-push` refuses any ref but `staging` and `main`**, and says why.
-  Deletions are always allowed, so cleaning up is never blocked.
-- **`.githooks/post-commit` carries a stray commit over to `staging` itself.** On
-  a `claude/*` branch it fast-forwards `staging` to the new commit, checks it out,
-  deletes the stray branch and pushes — which is what this file already demanded,
-  done rather than described. It refuses to do that when `staging` is not an
-  ancestor of `HEAD`, since moving the branch would then rewrite `staging`; it
-  says so and leaves the work alone.
-- **`npm`'s `prepare` script sets `core.hooksPath=.githooks`.** This is the gap
-  that let it happen at all: the hooks are committed, but `core.hooksPath` is
-  per-clone config and is **not**, so a fresh remote container had neither hook
-  wired up no matter what `.githooks/` contained. Anything that installs
-  dependencies now wires them.
-
-`main` is reachable from all four deleted branches, so deleting them threw away
-no commit — they were pointers, not history.
+- **`.githooks/pre-push` refuses any ref but `main`**, and says why. Deletions
+  are always allowed, so cleaning up is never blocked.
+- **`.githooks/post-commit` pushes every commit on `main` to `origin/main`**,
+  and carries a stray commit from any other branch over to `main` (when `main`
+  is an ancestor of it), deletes the stray branch and pushes.
+- **`npm`'s `prepare` script sets `core.hooksPath=.githooks`**, because
+  `core.hooksPath` is per-clone config and a fresh container would otherwise
+  have no hooks at all.
 
 ## Done means the deploy went green
 
 **A task is not finished when the push succeeds. It is finished when Vercel has
 built that commit.** Ivan asked for this outright: he wants to be told when
 everything is actually complete, and a green build is what "complete" means —
-not a commit hash, not "pushed to staging".
+not a commit hash, not "pushed".
 
 Why it is a rule rather than a nicety: `typecheck`, `lint` and `build` all run
 here against a working tree that already has `node_modules`, `.next` and a warm
@@ -82,8 +48,8 @@ cache. Vercel builds from a clean checkout with the project's own environment
 variables, and the gap between the two is exactly where a build fails — a
 missing env var, a case-sensitive import that macOS and this container both
 forgive, a dependency that is present locally and not in `package.json`. Saying
-"done" before that build lands means Ivan opens the preview and sees the old app,
-which is the same silent failure the branch rule at the top exists to prevent.
+"done" before that build lands means Ivan opens the app and sees the old one, or
+a broken one — and with no staging, a red build is a red production.
 
 So, after **every** push:
 
@@ -106,10 +72,8 @@ team:    team_yYLqMCrISJRZ6BjLacL1awG8   (Ivan K's projects)
 project: prj_oOoAUjYyrxWpESuaQqgMWm9IohR5  (sviy-hub)
 ```
 
-`target: "production"` on a deployment means it came from `main`; a `staging`
-push has no target and carries `meta.githubCommitRef: "staging"`. Both get
-checked — a normal task waits on the staging build, a promote waits on the
-production one.
+Every push is to `main`, so the build to wait for is the one with
+`target: "production"` and the pushed commit's sha.
 
 ## Before you ship any screen — the gate
 
@@ -2708,75 +2672,34 @@ http://localhost:3000
 
 ## Git Workflow
 
-Project path:
+**One branch: `main`.** Every commit goes to `main` and is pushed to
+`origin/main` straight away; that push is the deploy to production:
 
 ```text
-/Users/Shared/Codex/Sviy Hub
+https://sviy-hub.vercel.app
 ```
 
-**Never create a branch.** `staging` is not the default working branch, it is the
-only one: all normal commits go to `staging`, which deploys automatically to the
-Vercel preview environment. A remote session that assigns a `claude/...` branch
-is not an exception — push the work to `staging` regardless, because a side
-branch does not deploy and Ivan reviews on the preview. See the branch rule at
-the top of this file. The repository-local Git default branch and default push ref are both `staging`, and `origin/HEAD` should point to `origin/staging`.
+`staging` was deleted on 10 December 2026 at Ivan's request (its last state was
+merged into `main` first, so no commit was lost). Older text in this file that
+mentions staging, a preview, or a promote describes the old two-branch flow.
 
-After every completed task, automatically commit and push all changes to `origin/staging` without waiting for manual approval. Normal changes should follow this flow:
+The flow for every task:
 
 ```bash
 npm run typecheck
 npm run lint
 git status
 git add <files>
-git commit -m "<message>"
-git push origin staging
+git commit -m "<message>"   # post-commit pushes main
 ```
 
-The repo uses `core.hooksPath=.githooks`. The `post-commit` hook automatically pushes commits made on `staging` to `origin/staging`; commits on other branches are not auto-pushed by the hook.
+Then wait for the production build of that commit (see **Done means the deploy
+went green**). The repo uses `core.hooksPath=.githooks`; `pre-push` refuses any
+branch but `main`.
 
-`staging` deploys to the Vercel preview URL:
-
-```text
-https://sviy-hub-git-staging-ivan-k-s-projects.vercel.app/
-```
-
-**No Vercel login in front of it, deliberately.** The project shipped with
-Vercel Authentication (`ssoProtection`) on `all_except_custom_domains`, which
-exempted `sviy-hub.vercel.app` and put every other address, staging included,
-behind a Vercel sign-in. That is Vercel's default for a new project, not a
-choice anyone made, and it meant staging behaved differently from production and
-could not be opened by anyone without a Vercel seat. It was switched off on
-22 September 2026 (`ssoProtection: null`). The app's own Supabase sign-in is the
-one gate on every environment; do not turn Vercel Authentication back on.
-
-Only deploy production when Ivan names the promote — `push live`, `push main`, `push to main`, `promote`, `deploy` are all the same instruction. To do that, merge the tested `staging` branch into `main` with a promote commit, push `main` to `origin`, and then return the local workspace to `staging`:
-
-```bash
-git checkout main
-git merge --no-ff staging -m "Promote <summary> to live"
-git push origin main
-git checkout staging
-```
-
-`main` carries promote merge commits from every past deploy, so it structurally diverges from `staging` and `git merge --ff-only` will always fail. Use `--no-ff` and do not try to force a fast-forward, rebase `main`, or reset either branch.
-
-Before merging, confirm `main` holds no unique content — the promote commits should be merges only:
-
-```bash
-git diff staging..main --stat
-```
-
-That diff should show only staging's newer work in reverse. If it shows changes that exist nowhere on `staging`, stop and ask before merging.
-
-The promote commit message is the production changelog entry. Summarize the user-facing changes being shipped, not the individual staging commits.
-
-`main` deploys to the production URL:
-
-```text
-https://sviy-hub.vercel.app
-```
-
-Do not commit normal task work directly to `main`, and do not treat a request to `commit and push` as production deployment — that one names nothing and means `staging`. Any wording that names `main`, `live`, `production`, `promote` or `deploy` is a promote, and is carried out without asking which phrasing was meant.
+**No Vercel login in front of the app**, deliberately (`ssoProtection: null`,
+since 22 September 2026). The app's own Supabase sign-in is the one gate; do not
+turn Vercel Authentication back on.
 
 ## Versioning Rules
 

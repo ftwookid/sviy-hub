@@ -1,9 +1,10 @@
 #!/bin/sh
-# Refuse to push anything but staging and main.
+# Refuse to push anything but main.
 #
-# The prose rule in CLAUDE.md ("never create a branch") was ignored four times,
-# by remote sessions whose harness assigns a claude/<slug> branch and tells the
-# model it must push there. Prose loses that argument; a hook does not.
+# Since 2026-12-10 this project has one branch: main, which is production.
+# Staging was removed on Ivan's request. Remote sessions are often handed a
+# claude/<slug> branch by their harness; a side branch does not deploy, so the
+# work would never reach the app. A hook wins that argument where prose lost it.
 #
 # stdin is one line per ref being pushed:
 #   <local ref> <local sha> <remote ref> <remote sha>
@@ -21,13 +22,11 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   branch="${remote_ref#refs/heads/}"
 
   case "$branch" in
-    staging|main) ;;
+    main) ;;
     *)
       echo "pre-push: refusing to push '$branch'." >&2
-      echo "  This project has exactly two branches: staging (every commit) and" >&2
-      echo "  main (only a named promote). A side branch does not deploy, so the" >&2
-      echo "  work would be invisible on the preview Ivan reviews." >&2
-      echo "  Put the commit on staging and push that instead." >&2
+      echo "  This project has exactly one branch: main (production)." >&2
+      echo "  A side branch does not deploy. Put the commit on main and push that." >&2
       status=1
       ;;
   esac
