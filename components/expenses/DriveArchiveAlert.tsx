@@ -49,7 +49,7 @@ export function DriveArchiveAlert({
   if (needsSetup && !failing) {
     return (
       <Link
-        href="/profile"
+        href="/profile?s=archive"
         className="focus-ring flex items-center gap-2.5 rounded-xl border border-border bg-surface px-3 py-2 text-list text-text-secondary transition hover:bg-subtle"
       >
         <HardDrive size={15} strokeWidth={1.8} className="shrink-0 text-text-tertiary" />

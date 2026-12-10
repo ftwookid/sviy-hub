@@ -114,7 +114,7 @@ export function DetailHeader({ title, onBack }: { title: string; onBack: () => v
         type="button"
         onClick={onBack}
         aria-label="Back"
-        className="focus-ring -ml-2 rounded-xl p-2 text-text-secondary transition-colors duration-200 ease-out hover:bg-subtle hover:text-text-primary"
+        className="focus-ring -ml-3 grid h-11 w-11 place-items-center rounded-xl text-text-secondary transition-colors duration-200 ease-out hover:bg-subtle hover:text-text-primary"
       >
         <ChevronLeft size={20} strokeWidth={1.8} />
       </button>

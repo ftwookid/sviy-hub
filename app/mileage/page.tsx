@@ -711,7 +711,7 @@ export default function MileagePage() {
                     left to be found. */}
                 {isAdmin ? (
                   <Link
-                    href="/profile#car-settings"
+                    href="/profile?s=car"
                     className="focus-ring inline-flex items-center gap-1 rounded-lg px-1 text-meta font-medium text-text-secondary transition hover:text-text-primary"
                   >
                     <Settings2 size={14} strokeWidth={1.7} />

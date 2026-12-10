@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { DateField } from "@/components/ui/DateField";
@@ -20,7 +20,7 @@ import type { VehicleCost, VehicleCostKind, VehicleProfile } from "@/types/vehic
  * that consumes them is opened to look at totals. Everyone sees the result;
  * only an admin gets this card.
  */
-export function VehicleSettingsCard({ userId }: { userId: string }) {
+export function VehicleSettingsCard({ userId, showTitle = true }: { userId: string; showTitle?: boolean }) {
   const [profile, setProfile] = useState<VehicleProfile | null>(null);
   const [costs, setCosts] = useState<VehicleCost[]>([]);
   const [error, setError] = useState("");
@@ -34,6 +34,8 @@ export function VehicleSettingsCard({ userId }: { userId: string }) {
   const [costAmount, setCostAmount] = useState("");
   const [costNote, setCostNote] = useState("");
   const [saving, setSaving] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [editingNote, setEditingNote] = useState<string | null>(null);
   // A logged cost is a receipt somebody typed up months ago, and the trash sits
   // on every row of the ledger — so it asks before the row goes.
   const [deletingCost, setDeletingCost] = useState<VehicleCost | null>(null);
@@ -113,6 +115,7 @@ export function VehicleSettingsCard({ userId }: { userId: string }) {
     }
     setCostAmount("");
     setCostNote("");
+    setAdding(false);
     load();
   }
 
@@ -138,28 +141,32 @@ export function VehicleSettingsCard({ userId }: { userId: string }) {
   const field =
     "focus-ring h-10 w-full rounded-xl border border-border bg-subtle px-3 text-label text-text-primary placeholder:text-text-tertiary";
 
+  const dateLabel = (iso: string) =>
+    new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(new Date(`${iso}T12:00:00`));
+
   return (
-    // Mileage links straight here, so the card needs an anchor and room above it
-    // for the sticky page top not to swallow the heading it scrolls to.
+    // One card, three blocks split by a rule: what the fuel costs, the button to
+    // log a cost, and the ledger. The entry form is closed until it is wanted —
+    // the screen is opened to read the ledger far more often than to add to it.
     <section
       id="car-settings"
-      className="scroll-mt-6 rounded-[20px] border border-border bg-surface p-3.5 shadow-card"
+      className="scroll-mt-6 overflow-hidden rounded-[20px] border border-border bg-surface shadow-card"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-label font-semibold leading-tight text-text-primary">Car</h2>
-      </div>
-
-      {error ? (
-        <p className="mt-2 rounded-xl bg-warning-soft px-3 py-2 text-meta text-warning">{error}</p>
+      {showTitle ? (
+        <div className="px-3.5 pt-3.5">
+          <h2 className="text-label font-semibold leading-tight text-text-primary">Car</h2>
+        </div>
       ) : null}
 
-      <div className="mt-3 grid grid-cols-2 gap-2">
+      {error ? (
+        <p className="mx-3.5 mt-3 rounded-xl bg-warning-soft px-3 py-2 text-meta text-warning">{error}</p>
+      ) : null}
+
+      <div className="grid grid-cols-2 gap-3 p-3.5">
         <label className="block">
-          <span className="block text-micro font-medium uppercase tracking-[0.05em] text-text-tertiary">
-            Miles per gallon
-          </span>
+          <span className="block text-micro font-medium uppercase tracking-[0.05em] text-text-tertiary">Miles per gallon</span>
           <input
-            className={cn(field, "mt-1")}
+            className={cn(field, "mt-1 h-11")}
             type="number"
             step="0.1"
             min="0"
@@ -173,11 +180,9 @@ export function VehicleSettingsCard({ userId }: { userId: string }) {
           />
         </label>
         <label className="block">
-          <span className="block text-micro font-medium uppercase tracking-[0.05em] text-text-tertiary">
-            Fuel price per gallon
-          </span>
+          <span className="block text-micro font-medium uppercase tracking-[0.05em] text-text-tertiary">Fuel, $ a gallon</span>
           <input
-            className={cn(field, "mt-1")}
+            className={cn(field, "mt-1 h-11")}
             type="number"
             step="0.01"
             min="0"
@@ -194,93 +199,128 @@ export function VehicleSettingsCard({ userId }: { userId: string }) {
         </label>
       </div>
 
-      <div className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_120px_110px_auto]">
-        <DateField label="Date" value={costDate} onChange={setCostDate} />
-        <label className="block">
-          <span className="mb-2 block text-meta font-medium uppercase tracking-[0.04em] text-text-tertiary">Kind</span>
-          <select
-            className={cn(field, "h-11 font-medium")}
-            value={costKind}
-            onChange={(event) => setCostKind(event.target.value as VehicleCostKind)}
-          >
-            {VEHICLE_COST_KINDS.map((kind) => (
-              <option key={kind} value={kind}>
-                {kind}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="block">
-          <span className="mb-2 block text-meta font-medium uppercase tracking-[0.04em] text-text-tertiary">
-            Amount
-          </span>
-          <input
-            className={cn(field, "h-11")}
-            type="number"
-            step="0.01"
-            min="0"
-            inputMode="decimal"
-            placeholder="0.00"
-            value={costAmount}
-            onChange={(event) => setCostAmount(event.target.value)}
-          />
-        </label>
-        <div className="flex items-end">
-          <Button className="w-full sm:w-auto" variant="accent" onClick={addCost} disabled={saving || !costAmount}>
-            Add
-          </Button>
+      <div className="flex min-h-14 items-center gap-3 border-t border-border bg-subtle px-3.5 py-2">
+        <div className="min-w-0 flex-1">
+          <div className="text-label font-semibold text-text-primary">Repairs and upkeep</div>
+          <div className="text-meta text-text-secondary">
+            {costs.length ? `${formatCurrency(logged)} logged` : "Fuel is worked out from the miles"}
+          </div>
         </div>
+        {!adding ? (
+          <Button variant="soft" className="shrink-0 bg-surface" onClick={() => setAdding(true)}>
+            <Plus size={16} strokeWidth={1.8} />
+            Add cost
+          </Button>
+        ) : null}
       </div>
-      <input
-        aria-label="Note"
-        className={cn(field, "mt-2")}
-        placeholder="Note"
-        value={costNote}
-        onChange={(event) => setCostNote(event.target.value)}
-      />
+
+      {adding ? (
+        <div className="border-t border-border p-3.5">
+          {/* Buttons above the fields: below them they sit under the iOS keyboard. */}
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <Button variant="ghost" onClick={() => setAdding(false)}>
+              Cancel
+            </Button>
+            <Button variant="accent" onClick={addCost} disabled={saving || !costAmount}>
+              {saving ? "Saving..." : "Save cost"}
+            </Button>
+          </div>
+          <div className="grid gap-3">
+            <DateField label="Date" value={costDate} onChange={setCostDate} />
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block">
+                <span className="mb-2 block text-meta font-medium uppercase tracking-[0.04em] text-text-tertiary">Kind</span>
+                <select
+                  className={cn(field, "h-11 font-medium")}
+                  value={costKind}
+                  onChange={(event) => setCostKind(event.target.value as VehicleCostKind)}
+                >
+                  {VEHICLE_COST_KINDS.map((kind) => (
+                    <option key={kind} value={kind}>
+                      {kind}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className="mb-2 block text-meta font-medium uppercase tracking-[0.04em] text-text-tertiary">
+                  Amount
+                </span>
+                <input
+                  className={cn(field, "h-11")}
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  inputMode="decimal"
+                  placeholder="0.00"
+                  value={costAmount}
+                  onChange={(event) => setCostAmount(event.target.value)}
+                />
+              </label>
+            </div>
+            <input
+              aria-label="Note"
+              className={cn(field, "h-11")}
+              placeholder="Note (optional)"
+              value={costNote}
+              onChange={(event) => setCostNote(event.target.value)}
+            />
+          </div>
+        </div>
+      ) : null}
 
       {loading ? null : costs.length ? (
-        <>
-          <div className="mt-3 divide-y divide-border border-t border-border">
-            {costs.map((cost) => (
-              <div
-                key={cost.id}
-                className="grid grid-cols-[58px_84px_minmax(0,1fr)_74px_30px] items-center gap-2 py-2 text-list"
-              >
-                <span className="text-text-tertiary">
-                  {new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(
-                    new Date(`${cost.incurred_on}T12:00:00`)
-                  )}
-                </span>
-                <span className="text-text-secondary">{cost.kind}</span>
-                <input
-                  aria-label="Note"
-                  className="focus-ring min-w-0 rounded-lg bg-transparent px-1.5 py-1 text-list text-text-primary placeholder:text-text-tertiary hover:bg-subtle"
-                  placeholder="Add a note"
-                  defaultValue={cost.note ?? ""}
-                  onBlur={(event) => {
-                    if ((event.target.value.trim() || null) !== cost.note) updateNote(cost.id, event.target.value);
-                  }}
-                />
-                <span className="text-right text-text-primary">{formatCurrency(cost.amount)}</span>
-                <button
-                  type="button"
-                  aria-label="Delete cost"
-                  className="focus-ring justify-self-end rounded-lg p-1.5 text-text-tertiary hover:bg-subtle hover:text-danger"
-                  onClick={() => setDeletingCost(cost)}
-                >
-                  <Trash2 size={15} strokeWidth={1.7} />
-                </button>
+        <ul>
+          {costs.map((cost) => (
+            <li key={cost.id} className="flex items-start gap-2 border-t border-border py-2 pl-3.5 pr-1.5">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="text-list font-medium text-text-primary">{cost.kind}</span>
+                  <span className="text-list font-medium tabular-nums text-text-primary">{formatCurrency(cost.amount)}</span>
+                </div>
+                <div className="text-meta text-text-tertiary">{dateLabel(cost.incurred_on)}</div>
+                {/* Read as text; a tap turns it into a field. As a permanent input it
+                    sat at the 16px phone floor, louder than the row it annotates. */}
+                {editingNote === cost.id ? (
+                  <input
+                    aria-label="Note"
+                    autoFocus
+                    className="focus-ring mt-1 h-11 w-full min-w-0 rounded-xl border border-border bg-subtle px-3 text-list text-text-primary"
+                    placeholder="Add a note"
+                    defaultValue={cost.note ?? ""}
+                    onBlur={(event) => {
+                      setEditingNote(null);
+                      if ((event.target.value.trim() || null) !== cost.note) updateNote(cost.id, event.target.value);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") event.currentTarget.blur();
+                    }}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setEditingNote(cost.id)}
+                    className={cn(
+                      "focus-ring -ml-1.5 flex min-h-9 w-full items-center rounded-lg px-1.5 text-left text-list transition-colors duration-200 ease-out hover:bg-subtle",
+                      cost.note ? "text-text-secondary" : "text-text-tertiary"
+                    )}
+                  >
+                    {cost.note || "Add a note"}
+                  </button>
+                )}
               </div>
-            ))}
-          </div>
-          <p className="mt-2 text-right text-meta text-text-tertiary">{formatCurrency(logged)} logged</p>
-        </>
-      ) : (
-        <p className="mt-3 border-t border-border py-6 text-center text-list text-text-tertiary">
-          Nothing logged. Fuel is worked out from the miles.
-        </p>
-      )}
+              <button
+                type="button"
+                aria-label="Delete cost"
+                className="focus-ring grid h-11 w-11 shrink-0 place-items-center rounded-xl text-text-tertiary transition-colors duration-200 ease-out hover:bg-subtle hover:text-danger"
+                onClick={() => setDeletingCost(cost)}
+              >
+                <Trash2 size={16} strokeWidth={1.7} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
 
       {deletingCost ? (
         <ConfirmDialog

@@ -1,11 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Plug } from "lucide-react";
 import { authedFetch } from "@/lib/apiClient";
 import { cn } from "@/lib/cn";
 
-type Connector = {
+export type Connector = {
   service: string;
   name: string;
   detail: string;
@@ -86,10 +85,9 @@ export function ConnectorsCard({ isAdmin }: { isAdmin: boolean }) {
 
   return (
     <section id="connectors" className="rounded-[20px] border border-border bg-surface shadow-card">
-      <div className="flex items-center gap-2 px-3.5 pb-2 pt-3.5">
-        <Plug size={17} strokeWidth={1.6} className="text-text-secondary" />
-        <h2 className="text-subhead font-semibold text-text-primary">Bot connectors</h2>
-      </div>
+      <p className="px-3.5 pb-3 pt-3.5 text-list text-text-secondary">
+        The services the family bot can use. It uses only these, so disconnecting one cuts it off at once.
+      </p>
       {note ? <p className="px-3.5 pb-2 text-list text-text-secondary">{note}</p> : null}
       {error ? <p className="px-3.5 pb-2 text-list text-danger">{error}</p> : null}
 
@@ -99,7 +97,7 @@ export function ConnectorsCard({ isAdmin }: { isAdmin: boolean }) {
         <ul>
           {items.map((item) => {
             const sub = item.connected
-              ? [item.account, item.lastUsedAt ? `used ${when(item.lastUsedAt)}` : `since ${when(item.connectedAt)}`]
+              ? [item.account ?? `since ${when(item.connectedAt)}`]
                   .filter(Boolean)
                   .join(" · ")
               : item.detail;

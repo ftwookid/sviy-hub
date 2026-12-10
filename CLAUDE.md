@@ -2412,11 +2412,22 @@ it has never seen with `PGRST205`, before Postgres gets to say `42P01`, so
 
 ### Profile Section
 
-- Added `/profile`.
-- Shows user email.
-- Shows app version.
-- Includes sign out button.
-- Leaves space for future settings.
+A settings list, not a stack of cards (redesigned 10 December 2026). It had been
+the account, the Drive archive, the car, the bot connectors and the version, one
+card under another, so the two kinds of "connection" sat either side of the car.
+
+- The overview is the account card (nickname, email, Admin chip) and **one card
+  of rows**: Receipt archive, Bot connectors, and Car (admin only). Each row says
+  how that subject stands right now ("Up to date · folder Invoices", "All 3
+  connected", "22 mpg · $5.35 a gallon") and opens it on its own screen with a
+  back arrow (`DetailHeader`). Version and Sign out sit quietly underneath.
+- The open section is `/profile?s=archive|connectors|car`, so a connector consent
+  coming back, the Mileage "Edit car data" link and the archive alert land in
+  the right place. The old `#car-settings` anchor still opens Car.
+- Car: fuel economy and price on top, then "Repairs and upkeep" with its total
+  and an **Add cost** button; the entry form is closed until tapped, with its
+  buttons above the fields. Each logged cost is kind + amount, the date, and a
+  note that reads as text and becomes a field on tap.
 
 ### Address Autocomplete
 
