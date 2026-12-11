@@ -64,6 +64,17 @@ export const CONNECTORS: ConnectorDef[] = [
     kind: "credentials"
   },
   {
+    // Notes and Reminders live in CloudKit, which only answers an icloud.com
+    // web session: the normal Apple ID password plus a one-time 2FA code. The
+    // password is typed into /connect/icloud and stored encrypted; the login
+    // itself (and the 2FA code) happens on the home PC (bridge/icloud.py), which
+    // keeps the trusted session.
+    service: "icloud",
+    name: "iCloud Notes & Reminders",
+    detail: "Apple Notes and Reminders",
+    kind: "credentials"
+  },
+  {
     service: "vercel",
     name: "Vercel",
     detail: "Builds and deploys, through the Vercel login on the home PC",
@@ -506,7 +517,7 @@ export async function storeToken(admin: SupabaseClient, service: string, token: 
  */
 export async function storeAppleCredentials(admin: SupabaseClient, appleId: string, password: string) {
   const id = appleId.trim();
-  const pass = password.replace(/s+/g, "");
+  const pass = password.replace(/\s+/g, "");
   if (!id || !pass) throw new Error("Enter the Apple ID and the app-specific password.");
   const response = await fetch("https://caldav.icloud.com/", {
     method: "PROPFIND",
@@ -525,6 +536,29 @@ export async function storeAppleCredentials(admin: SupabaseClient, appleId: stri
     service: "apple",
     account: id,
     access_token_enc: encrypt(`${id}:${pass}`),
+    refresh_token_enc: null,
+    expires_at: null,
+    connected_at: new Date().toISOString(),
+    last_error: null
+  });
+}
+
+/**
+ * Stores the Apple ID and its normal password for the iCloud web session
+ * (Notes, Reminders). Nothing here can check them — that needs the 2FA code
+ * on a trusted device — so the home PC's first login is the check, and a
+ * failure shows on the connector as its last error.
+ */
+export async function storeIcloudWebCredentials(admin: SupabaseClient, appleId: string, password: string) {
+  const id = appleId.trim();
+  if (!id || !password) throw new Error("Enter the Apple ID and its password.");
+  if (/^[a-z]{4}-[a-z]{4}-[a-z]{4}-[a-z]{4}$/.test(password.trim())) {
+    throw new Error("That is an app-specific password. Notes and Reminders need your normal Apple ID password.");
+  }
+  await saveRow(admin, {
+    service: "icloud",
+    account: id,
+    access_token_enc: encrypt(JSON.stringify({ id, pw: password })),
     refresh_token_enc: null,
     expires_at: null,
     connected_at: new Date().toISOString(),
