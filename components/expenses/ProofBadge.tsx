@@ -5,8 +5,8 @@ import { cn } from "@/lib/cn";
 import type { ProofState } from "@/types/expense";
 
 const TONES: Record<ProofState, { className: string; label: string }> = {
-  Attached: { className: "bg-success-soft text-success", label: "Proof" },
-  Missing: { className: "bg-danger-soft text-danger", label: "No proof" },
+  Attached: { className: "bg-success-soft text-success", label: "Receipt" },
+  Missing: { className: "bg-danger-soft text-danger", label: "No receipt" },
   Waived: { className: "bg-[#F1F0ED] text-text-tertiary", label: "Waived" }
 };
 

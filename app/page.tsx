@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CircleAlert, Plus, Receipt as ReceiptIcon, Tag, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, CircleAlert, Plus, Receipt as ReceiptIcon, Tag, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/PageHeader";
 import { CategoryTag } from "@/components/CategoryTag";
@@ -12,8 +12,6 @@ import { BulkAction, BulkBar } from "@/components/expenses/BulkBar";
 import { CategoryPicker } from "@/components/expenses/CategoryPicker";
 import { DriveArchiveAlert } from "@/components/expenses/DriveArchiveAlert";
 import { ExpenseSlideOver } from "@/components/expenses/ExpenseSlideOver";
-import { MonthPicker } from "@/components/expenses/MonthPicker";
-import { ProofBadge } from "@/components/expenses/ProofBadge";
 import { ProofSheetReview } from "@/components/expenses/ProofSheetReview";
 import { QuickReceiptButton } from "@/components/expenses/QuickReceiptButton";
 import { StatementReview } from "@/components/expenses/StatementReview";
@@ -22,15 +20,8 @@ import { SkeletonRows } from "@/components/ui/Skeleton";
 import { Toast } from "@/components/ui/Toast";
 import { cn } from "@/lib/cn";
 import { deleteExpenses } from "@/lib/expenseDelete";
-import {
-  expenseTotal,
-  periodMonthBounds,
-  periodMonthOf,
-  previousPeriodMonth,
-  proofState,
-  shiftPeriodMonth
-} from "@/lib/expenses";
-import { formatCurrency, formatShortDate } from "@/lib/formatters";
+import { expenseTotal, proofState } from "@/lib/expenses";
+import { formatCurrency, formatShortDate, parseLocalDate, toInputDate } from "@/lib/formatters";
 import { SimilarCategoryDialog } from "@/components/expenses/SimilarCategoryDialog";
 import { scanProofSheet } from "@/lib/proofSheetClient";
 import { loadImports, scanStatement } from "@/lib/statementImportClient";
@@ -45,21 +36,25 @@ import type { StatementImport } from "@/types/statementImport";
 /**
  * Transactions — one page for everything that puts an expense in the books.
  *
- * Typing one out and reading a hundred off a statement were two separate tabs
- * over the same month's data, which made the user pick a route before they had
- * a reason to care. There is one Add button now; the route is chosen inside it.
+ * One list for the whole tax year, newest first, split by month headers. It
+ * used to show one month at a time, which meant flipping months on a phone to
+ * find anything; the family bot now files most transactions and receipts, so
+ * this page is mostly for reading: what is in the books and what still has no
+ * receipt. There is one Add button; the route is chosen inside it.
  */
 export default function TransactionsPage() {
   const { user, authLoading } = useAuthUser();
-  // Yana files in arrears, so the month that just ended is the useful default.
-  const [periodMonth, setPeriodMonth] = useState(() => previousPeriodMonth());
+  const [year, setYear] = useState(() => new Date().getFullYear());
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [receipts, setReceipts] = useState<Record<string, Receipt>>({});
   const [pendingDriveCount, setPendingDriveCount] = useState(0);
-  const [olderMissingCount, setOlderMissingCount] = useState(0);
+  const [olderMissing, setOlderMissing] = useState<{ count: number; year: number | null }>({
+    count: 0,
+    year: null
+  });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
-  const [onlyMissing, setOnlyMissing] = useState(false);
+  const [filter, setFilter] = useState<ReceiptFilter>("all");
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Expense | null>(null);
@@ -100,14 +95,16 @@ export default function TransactionsPage() {
     if (!supabase || !user) return;
     setLoading(true);
 
-    const { start, end } = periodMonthBounds(periodMonth);
+    const start = `${year}-01-01`;
+    const end = `${year}-12-31`;
 
     const expenseQuery = supabase
       .from("expenses")
       .select("*")
       .gte("date", start)
       .lte("date", end)
-      .order("date", { ascending: false });
+      .order("date", { ascending: false })
+      .order("created_at", { ascending: false });
 
     const pendingQuery = supabase
       .from("receipts")
@@ -115,10 +112,14 @@ export default function TransactionsPage() {
       .is("drive_file_id", null)
       .not("storage_path", "is", null);
 
+    // Earlier years still missing a receipt, newest first, so the banner can
+    // jump straight to the latest year that needs one.
     const olderQuery = supabase
       .from("expenses")
-      .select("id", { count: "exact", head: true })
+      .select("date", { count: "exact" })
       .lt("date", start)
+      .order("date", { ascending: false })
+      .limit(1)
       .is("receipt_id", null)
       .eq("proof_waived", false);
 
@@ -140,7 +141,11 @@ export default function TransactionsPage() {
     const rows = (expenseResult.data ?? []) as Expense[];
     setExpenses(rows);
     setPendingDriveCount(pendingResult.count ?? 0);
-    setOlderMissingCount(olderResult.count ?? 0);
+    const latestOlder = (olderResult.data?.[0] as { date?: string } | undefined)?.date;
+    setOlderMissing({
+      count: olderResult.count ?? 0,
+      year: latestOlder ? parseLocalDate(latestOlder).getFullYear() : null
+    });
     setLoadError("");
 
     const receiptIds = Array.from(
@@ -159,7 +164,7 @@ export default function TransactionsPage() {
     }
 
     setLoading(false);
-  }, [periodMonth, user]);
+  }, [year, user]);
 
   useEffect(() => {
     loadMonth();
@@ -196,18 +201,50 @@ export default function TransactionsPage() {
   }, [showToast]);
 
   const stats = useMemo(() => {
-    const missing = expenses.filter((expense) => proofState(expense) === "Missing");
     return {
       total: expenseTotal(expenses),
       count: expenses.length,
-      missingCount: missing.length
+      withReceipt: expenses.filter((expense) => proofState(expense) === "Attached").length,
+      missingCount: expenses.filter((expense) => proofState(expense) === "Missing").length
     };
   }, [expenses]);
 
-  const visibleExpenses = useMemo(
-    () => (onlyMissing ? expenses.filter((expense) => proofState(expense) === "Missing") : expenses),
-    [expenses, onlyMissing]
-  );
+  const visibleExpenses = useMemo(() => {
+    if (filter === "with") return expenses.filter((expense) => proofState(expense) === "Attached");
+    if (filter === "missing") return expenses.filter((expense) => proofState(expense) === "Missing");
+    return expenses;
+  }, [expenses, filter]);
+
+  // Rows arrive newest first, so months come out newest first too.
+  const monthGroups = useMemo(() => {
+    const groups: { key: string; label: string; rows: Expense[]; total: number }[] = [];
+    for (const expense of visibleExpenses) {
+      const key = expense.date.slice(0, 7);
+      let group = groups[groups.length - 1];
+      if (!group || group.key !== key) {
+        group = {
+          key,
+          label: new Intl.DateTimeFormat("en-US", { month: "long" }).format(parseLocalDate(expense.date)),
+          rows: [],
+          total: 0
+        };
+        groups.push(group);
+      }
+      group.rows.push(expense);
+      group.total += Number(expense.amount);
+    }
+    return groups;
+  }, [visibleExpenses]);
+
+  // A filter that has emptied (the last missing receipt just got attached)
+  // falls back to everything rather than leaving a blank list.
+  useEffect(() => {
+    if (filter === "with" && stats.withReceipt === 0) setFilter("all");
+    if (filter === "missing" && stats.missingCount === 0) setFilter("all");
+  }, [filter, stats.withReceipt, stats.missingCount]);
+
+  const thisYear = new Date().getFullYear();
+  const newExpenseDate = year === thisYear ? toInputDate(new Date()) : `${year}-12-31`;
 
   const allVisibleSelected =
     visibleExpenses.length > 0 && visibleExpenses.every((expense) => selectedIds.has(expense.id));
@@ -421,10 +458,10 @@ export default function TransactionsPage() {
               showToast(
                 `Report attached to ${count} transaction${count === 1 ? "" : "s"}`
               );
-              // Land on the month those transactions are in, or the proof looks
-              // like it went nowhere. Changing the month reloads on its own.
-              const landing = periodMonthOf(periodDate);
-              if (landing !== periodMonth) setPeriodMonth(landing);
+              // Land on the year those transactions are in, or the proof looks
+              // like it went nowhere. Changing the year reloads on its own.
+              const landing = parseLocalDate(periodDate).getFullYear();
+              if (landing !== year) setYear(landing);
               else loadMonth();
             }}
             showToast={showToast}
@@ -437,11 +474,12 @@ export default function TransactionsPage() {
             onBack={() => setReviewingId(null)}
             onImported={(outcome) => {
               refreshImports();
-              // Land on the month the rows actually filed under, or the books
+              // Land on the year the rows actually filed under, or the books
               // read as empty and the import looks like it did nothing.
-              // Changing the month reloads on its own; only reload when it does not.
-              if (outcome.periodMonth && outcome.periodMonth !== periodMonth) {
-                setPeriodMonth(outcome.periodMonth);
+              // Changing the year reloads on its own; only reload when it does not.
+              const landing = outcome.periodMonth ? parseLocalDate(outcome.periodMonth).getFullYear() : year;
+              if (landing !== year) {
+                setYear(landing);
               } else {
                 loadMonth();
               }
@@ -459,7 +497,7 @@ export default function TransactionsPage() {
           <>
             <div className="flex items-center gap-2">
               <div className="min-w-0 flex-1 sm:max-w-[280px]">
-                <MonthPicker periodMonth={periodMonth} onChange={setPeriodMonth} />
+                <YearStepper year={year} onChange={setYear} />
               </div>
               <button
                 className="focus-ring inline-flex h-11 shrink-0 items-center gap-1.5 rounded-xl bg-accent px-4 text-label font-medium text-text-primary transition hover:bg-[#BE9E62]"
@@ -497,35 +535,50 @@ export default function TransactionsPage() {
               </section>
             ) : null}
 
-            {!loadError && olderMissingCount > 0 ? (
+            {!loadError && olderMissing.count > 0 && olderMissing.year ? (
               <button
                 className="focus-ring flex w-full items-center gap-2.5 rounded-xl border border-danger/25 bg-danger-soft px-3 py-2 text-left transition hover:brightness-[0.98]"
                 type="button"
-                onClick={() => setPeriodMonth((current) => shiftPeriodMonth(current, -1))}
+                onClick={() => olderMissing.year && setYear(olderMissing.year)}
               >
                 <CircleAlert size={15} strokeWidth={1.8} className="shrink-0 text-danger" />
                 <span className="min-w-0 flex-1 text-list text-danger">
-                  {olderMissingCount} transaction{olderMissingCount === 1 ? "" : "s"} in earlier
-                  months still {olderMissingCount === 1 ? "has" : "have"} no proof.
+                  {olderMissing.count} transaction{olderMissing.count === 1 ? "" : "s"} before {year} still{" "}
+                  {olderMissing.count === 1 ? "has" : "have"} no receipt.
                 </span>
               </button>
             ) : null}
 
             <section className="overflow-hidden rounded-[20px] border border-border bg-surface shadow-card">
-              {/* The month's numbers are the list's header, not three cards above it. */}
+              {/* The year's numbers are the list's header, not three cards above it.
+                  The two receipt counts are the filters: tap one to see only
+                  those rows, tap it again (or Total) for everything. */}
               <div className="grid grid-cols-3 divide-x divide-border border-b border-border">
-                <StatCell label="Total" value={formatCurrency(stats.total)} />
-                <StatCell label="Transactions" value={String(stats.count)} />
                 <StatCell
-                  label="No proof"
+                  label="Total"
+                  value={formatCurrency(stats.total)}
+                  note={`${stats.count} transaction${stats.count === 1 ? "" : "s"}`}
+                  onClick={filter !== "all" ? () => setFilter("all") : undefined}
+                />
+                <StatCell
+                  label="Receipt"
+                  value={String(stats.withReceipt)}
+                  tone="success"
+                  active={filter === "with"}
+                  onClick={
+                    stats.withReceipt > 0
+                      ? () => setFilter((current) => (current === "with" ? "all" : "with"))
+                      : undefined
+                  }
+                />
+                <StatCell
+                  label="No receipt"
                   value={String(stats.missingCount)}
-                  tone={stats.missingCount > 0 ? "danger" : "success"}
-                  // Filtering to what is missing is the only thing this number is
-                  // ever used for, so the number is the control.
-                  active={onlyMissing}
+                  tone={stats.missingCount > 0 ? "danger" : "neutral"}
+                  active={filter === "missing"}
                   onClick={
                     stats.missingCount > 0
-                      ? () => setOnlyMissing((current) => !current)
+                      ? () => setFilter((current) => (current === "missing" ? "all" : "missing"))
                       : undefined
                   }
                 />
@@ -540,14 +593,12 @@ export default function TransactionsPage() {
                       <ReceiptIcon size={21} strokeWidth={1.5} className="text-accent" />
                     </div>
                     <h3 className="mt-3 text-label font-semibold text-text-primary">
-                      {onlyMissing ? "Everything has proof" : "Nothing logged this month"}
+                      Nothing logged in {year}
                     </h3>
                     <p className="mx-auto mt-1.5 max-w-sm text-list leading-snug text-text-secondary">
-                      {onlyMissing
-                        ? "Every transaction this month has a receipt or an explicit waiver."
-                        : "Type a transaction in, or upload the month's statement and keep the business ones."}
+                      Send receipts to the bot, type a transaction in, or upload a statement.
                     </p>
-                    {!onlyMissing ? (
+                    {filter === "all" ? (
                       <button
                         className="focus-ring mt-4 inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-accent px-4 text-body font-medium text-text-primary transition hover:bg-[#BE9E62]"
                         type="button"
@@ -574,19 +625,34 @@ export default function TransactionsPage() {
                       />
                       {allVisibleSelected ? "Clear" : `Select all ${visibleExpenses.length}`}
                     </label>
-                    <div className="space-y-1.5">
-                      {visibleExpenses.map((expense) => (
-                        <ExpenseRow
-                          key={expense.id}
-                          expense={expense}
-                          userId={user.id}
-                          selected={selectedIds.has(expense.id)}
-                          onSelect={(isSelected) => toggleOne(expense.id, isSelected)}
-                          onOpen={() => openExpense(expense)}
-                          onCategory={() => setCategorising([expense.id])}
-                          onAttached={(receipt) => attachReceipt(expense.id, receipt)}
-                          onAttachError={showToast}
-                        />
+                    <div className="space-y-3">
+                      {monthGroups.map((group) => (
+                        <div key={group.key}>
+                          {/* A month is a header inside the one list, not a page. */}
+                          <div className="flex items-baseline justify-between gap-2 px-2 pb-1">
+                            <span className="text-caption font-medium uppercase tracking-[0.06em] text-text-secondary">
+                              {group.label}
+                            </span>
+                            <span className="text-meta tabular-nums text-text-tertiary">
+                              {group.rows.length} · {formatCurrency(group.total)}
+                            </span>
+                          </div>
+                          <div className="space-y-1.5">
+                            {group.rows.map((expense) => (
+                              <ExpenseRow
+                                key={expense.id}
+                                expense={expense}
+                                userId={user.id}
+                                selected={selectedIds.has(expense.id)}
+                                onSelect={(isSelected) => toggleOne(expense.id, isSelected)}
+                                onOpen={() => openExpense(expense)}
+                                onCategory={() => setCategorising([expense.id])}
+                                onAttached={(receipt) => attachReceipt(expense.id, receipt)}
+                                onAttachError={showToast}
+                              />
+                            ))}
+                          </div>
+                        </div>
                       ))}
                     </div>
                   </>
@@ -663,7 +729,7 @@ export default function TransactionsPage() {
           expense={editing ?? undefined}
           receipt={editing?.receipt_id ? receipts[editing.receipt_id] ?? null : null}
           userId={user.id}
-          defaultDate={periodMonthBounds(periodMonth).end}
+          defaultDate={newExpenseDate}
           onClose={closeForm}
           onSaved={() => {
             closeForm();
@@ -705,15 +771,56 @@ export default function TransactionsPage() {
   );
 }
 
+type ReceiptFilter = "all" | "with" | "missing";
+
+/**
+ * The year control. Years are few and stepped through rarely, so arrows either
+ * side of the label are the whole control; there is no grid to open.
+ */
+function YearStepper({ year, onChange }: { year: number; onChange: (next: number) => void }) {
+  const thisYear = new Date().getFullYear();
+  return (
+    <div className="flex h-11 items-center gap-0.5 rounded-xl border border-border bg-surface p-0.5 shadow-sm">
+      <button
+        className="focus-ring grid h-10 w-9 shrink-0 place-items-center rounded-[10px] text-text-secondary transition hover:bg-subtle hover:text-text-primary"
+        type="button"
+        aria-label="Previous year"
+        onClick={() => onChange(year - 1)}
+      >
+        <ChevronLeft size={17} strokeWidth={1.9} />
+      </button>
+      <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5">
+        <span className="text-label font-medium tabular-nums text-text-primary">{year}</span>
+        {year === thisYear ? (
+          <span className="shrink-0 rounded-full bg-accent-soft px-1.5 py-0.5 text-micro font-medium text-accent">
+            Now
+          </span>
+        ) : null}
+      </div>
+      <button
+        className="focus-ring grid h-10 w-9 shrink-0 place-items-center rounded-[10px] text-text-secondary transition hover:bg-subtle hover:text-text-primary disabled:opacity-30 disabled:hover:bg-transparent"
+        type="button"
+        aria-label="Next year"
+        disabled={year >= thisYear}
+        onClick={() => onChange(year + 1)}
+      >
+        <ChevronRight size={17} strokeWidth={1.9} />
+      </button>
+    </div>
+  );
+}
+
 function StatCell({
   label,
   value,
+  note,
   tone = "neutral",
   active = false,
   onClick
 }: {
   label: string;
   value: string;
+  note?: string;
   tone?: "neutral" | "danger" | "success";
   active?: boolean;
   onClick?: () => void;
@@ -726,11 +833,12 @@ function StatCell({
       <div
         className={cn(
           "mt-0.5 truncate text-subhead font-medium leading-tight sm:text-figure",
-          tone === "danger" ? "text-danger" : "text-text-primary"
+          tone === "danger" ? "text-danger" : tone === "success" ? "text-success" : "text-text-primary"
         )}
       >
         {value}
       </div>
+      {note ? <div className="mt-0.5 truncate text-caption text-text-tertiary">{note}</div> : null}
     </>
   );
 
@@ -740,16 +848,23 @@ function StatCell({
     <button
       className={cn(
         "focus-ring px-3 py-2.5 text-left transition hover:bg-subtle",
-        active && "bg-danger-soft"
+        active && (tone === "danger" ? "bg-danger-soft" : tone === "success" ? "bg-success-soft" : "bg-subtle")
       )}
       type="button"
       aria-pressed={active}
       onClick={onClick}
     >
       {content}
-      <span className="mt-0.5 block text-caption font-medium text-danger">
-        {active ? "Showing these" : "Show these"}
-      </span>
+      {!note ? (
+        <span
+          className={cn(
+            "mt-0.5 block text-caption font-medium",
+            tone === "danger" ? "text-danger" : tone === "success" ? "text-success" : "text-text-secondary"
+          )}
+        >
+          {active ? "Showing these" : "Show these"}
+        </span>
+      ) : null}
     </button>
   );
 }
@@ -796,11 +911,8 @@ function ExpenseRow({
         onClick={onOpen}
       >
         <span className="min-w-0 flex-1">
-          <span className="flex min-w-0 items-center gap-2">
-            <span className="truncate text-body font-medium text-text-primary">
-              {expense.merchant}
-            </span>
-            {state !== "Attached" ? <ProofBadge state={state} /> : null}
+          <span className="block truncate text-body font-medium text-text-primary">
+            {expense.merchant}
           </span>
           <span className="mt-0.5 block text-meta text-text-tertiary">
             {formatShortDate(expense.date)}
@@ -813,9 +925,16 @@ function ExpenseRow({
           <span className="block text-body font-medium tabular-nums text-text-primary">
             {formatCurrency(expense.amount)}
           </span>
-          {state === "Attached" ? (
-            <span className="block text-caption font-medium text-success">Proof</span>
-          ) : null}
+          {/* Receipt status sits under the amount on every row, so the
+              merchant keeps the full width and the column reads top to bottom. */}
+          <span
+            className={cn(
+              "block text-caption font-medium",
+              state === "Attached" ? "text-success" : state === "Missing" ? "text-danger" : "text-text-tertiary"
+            )}
+          >
+            {state === "Attached" ? "Receipt" : state === "Missing" ? "No receipt" : "Waived"}
+          </span>
         </span>
       </button>
 
