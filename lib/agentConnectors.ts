@@ -44,6 +44,15 @@ export const CONNECTORS: ConnectorDef[] = [
     ].join(" ")
   },
   {
+    // Yana's own Gmail, read-only: the bot finds invoices and receipts in it
+    // and files them on the family Drive (through the "google" connector).
+    service: "google-yana",
+    name: "Gmail (Yana)",
+    detail: "Yana's mail, read-only: invoices and receipts",
+    kind: "google",
+    scope: ["openid", "email", "https://www.googleapis.com/auth/gmail.readonly"].join(" ")
+  },
+  {
     service: "supabase",
     name: "Supabase",
     detail: "The app's database",
