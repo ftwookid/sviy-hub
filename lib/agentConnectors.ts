@@ -53,6 +53,16 @@ export const CONNECTORS: ConnectorDef[] = [
     scope: ["openid", "email", "https://www.googleapis.com/auth/gmail.readonly"].join(" ")
   },
   {
+    // Ivan's Google Cloud project (the one that owns the app's OAuth client).
+    // Gmail push: Gmail posts "new mail" into a Pub/Sub topic there and the bot
+    // on the home PC receives it at once (bridge/gmail-push.mjs), no polling.
+    service: "google-cloud",
+    name: "Google Cloud",
+    detail: "Pub/Sub for instant Gmail notifications",
+    kind: "google",
+    scope: ["openid", "email", "https://www.googleapis.com/auth/cloud-platform"].join(" ")
+  },
+  {
     service: "supabase",
     name: "Supabase",
     detail: "The app's database",
