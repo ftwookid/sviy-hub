@@ -3,7 +3,8 @@
 A private family CRM and business tracker for a small pet-care business, used by
 two people (Ivan, admin, and Yana) mostly on a phone. Sections: Taxes
 (transactions, mileage, reports), Finances (the household month), Clients
-(incl. house sitting), Health, Profile. Stack: Next.js 14 App Router, TypeScript,
+(incl. house sitting), Health, Cars (the family's cars: what we noticed,
+service visits, maintenance, papers), Profile. Stack: Next.js 14 App Router, TypeScript,
 Tailwind, Supabase (Auth, Postgres, Storage), lucide-react, Google Maps/Places.
 Live at https://sviy-hub.vercel.app.
 
@@ -12,7 +13,7 @@ whitespace, rounded corners, soft shadows, comfortable tap targets.
 
 Rules for a specific area live in `.claude/rules/` and load automatically when a
 file of that area is read or edited (ui, finances, taxes, mileage, clients,
-health, profile). The full old notes, with every decision's history, are in
+health, cars, profile). The full old notes, with every decision's history, are in
 `git show 6e11a03:CLAUDE.md` — read them only when the reason behind a rule matters.
 
 ## One branch: `main` is production

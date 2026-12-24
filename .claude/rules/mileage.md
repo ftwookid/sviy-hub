@@ -28,6 +28,10 @@ paths:
 - `vehicle_profiles` is a singleton (most recently updated row), edited in place.
 - Car data is entered in Profile (`VehicleSettingsCard`, admin only); Mileage
   links there (`/profile?s=car`) for admins and names Profile for others.
+- Service and repairs come from Cars: visits of every `cars.in_business` car join
+  the cost ledger (Maintenance → Maintenance, Accessory → Other, else Repair).
+  The Profile ledger keeps fuel, insurance, registration, payment, other.
+  "Service log" links to /cars.
 - Imported months: one compact row each (month, owner, trips, miles, deduction,
   YTD) behind a disclosure; expanding lists versions with CSV, Owner, Delete.
   Deleting cascades to trips and promotes the newest survivor if it was live.

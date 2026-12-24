@@ -3,7 +3,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
-import { HeartPulse, Receipt, UserRound, UsersRound, Wallet } from "lucide-react";
+import { CarFront, HeartPulse, Receipt, UserRound, UsersRound, Wallet } from "lucide-react";
 import type { ReactNode } from "react";
 import type { User } from "@supabase/supabase-js";
 import { MobileTabBar } from "@/components/MobileTabBar";
@@ -15,6 +15,7 @@ const navItems = [
   { label: "Finances", href: "/finances", icon: Wallet },
   { label: "Clients", href: "/clients", icon: UsersRound },
   { label: "Health", href: "/health", icon: HeartPulse },
+  { label: "Cars", href: "/cars", icon: CarFront },
   { label: "Profile", href: "/profile", icon: UserRound }
 ];
 
@@ -22,7 +23,7 @@ const navItems = [
 // the car costs, and the year's totals — is one section spread over several
 // routes. Each has to light up the same nav item, or a page like /reports
 // leaves the sidebar with nothing selected at all.
-const TAX_ROUTES = ["/", "/reports", "/import", "/mileage", "/car"];
+const TAX_ROUTES = ["/", "/reports", "/import", "/mileage"];
 
 function isActive(pathname: string, href: string) {
   if (href === "/") return TAX_ROUTES.includes(pathname);

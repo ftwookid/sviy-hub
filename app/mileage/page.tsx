@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Plus, Settings2 } from "lucide-react";
+import { Plus, Settings2, Wrench } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/PageHeader";
 import { MileageHistory } from "@/components/MileageHistory";
@@ -28,6 +28,7 @@ import {
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import { useAuthUser } from "@/lib/useAuthUser";
 import { labelFor, loadUsers, type UserOption } from "@/lib/userLabels";
+import { loadBusinessCarCosts } from "@/lib/cars";
 import { carEconomics, normalizeCostKind } from "@/lib/vehicle";
 import type { MileageTrip, MileageUpload } from "@/types/mileage";
 import type { VehicleCost, VehicleProfile } from "@/types/vehicle";
@@ -190,9 +191,10 @@ export default function MileagePage() {
     if (!supabase) return;
     setCarError("");
 
-    const [{ data: profileData, error: profileError }, { data: costData, error: costError }] = await Promise.all([
+    const [{ data: profileData, error: profileError }, { data: costData, error: costError }, visits] = await Promise.all([
       supabase.from("vehicle_profiles").select("*").order("updated_at", { ascending: false }).limit(1),
-      supabase.from("vehicle_costs").select("*").order("incurred_on", { ascending: false })
+      supabase.from("vehicle_costs").select("*").order("incurred_on", { ascending: false }),
+      loadBusinessCarCosts()
     ]);
 
     if (profileError || costError) {
@@ -201,7 +203,21 @@ export default function MileagePage() {
     }
 
     setProfile((((profileData ?? []) as VehicleProfile[])[0] ?? null) as VehicleProfile | null);
-    setCosts(((costData ?? []) as VehicleCost[]).map((cost) => ({ ...cost, kind: normalizeCostKind(cost.kind) })));
+    // Service and repairs are logged once, in Cars, against the car; the business
+    // car's visits join the ledger here so they are never typed twice.
+    const serviceCosts: VehicleCost[] = visits.map((visit) => ({
+      id: `visit-${visit.id}`,
+      user_id: visit.user_id ?? "",
+      incurred_on: visit.visit_on,
+      kind: visit.kind === "Maintenance" ? "Maintenance" : visit.kind === "Accessory" ? "Other" : "Repair",
+      amount: Number(visit.cost),
+      note: visit.title,
+      created_at: visit.created_at
+    }));
+    setCosts([
+      ...((costData ?? []) as VehicleCost[]).map((cost) => ({ ...cost, kind: normalizeCostKind(cost.kind) })),
+      ...serviceCosts
+    ]);
   }, []);
 
   useEffect(() => {
@@ -709,6 +725,14 @@ export default function MileagePage() {
                     done a few times a year — but this is the page where you notice
                     they need entering, so the way there is named here rather than
                     left to be found. */}
+                <span className="flex items-center gap-2">
+                <Link
+                  href="/cars"
+                  className="focus-ring inline-flex items-center gap-1 rounded-lg px-1 text-meta font-medium text-text-secondary transition hover:text-text-primary"
+                >
+                  <Wrench size={14} strokeWidth={1.7} />
+                  Service log
+                </Link>
                 {isAdmin ? (
                   <Link
                     href="/profile?s=car"
@@ -718,10 +742,9 @@ export default function MileagePage() {
                     {configured ? "Edit car data" : "Add car data"}
                   </Link>
                 ) : (
-                  <span className="text-meta text-text-tertiary">
-                    Fuel economy, pump price and car costs are set in Profile.
-                  </span>
+                  <span className="text-meta text-text-tertiary">Fuel economy is set in Profile.</span>
                 )}
+                </span>
               </div>
 
               <StatStrip columns="grid-cols-3" bare>

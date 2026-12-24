@@ -30,7 +30,7 @@ export function VehicleSettingsCard({ userId, showTitle = true }: { userId: stri
   const [fuelPriceInput, setFuelPriceInput] = useState("");
 
   const [costDate, setCostDate] = useState(todayInputValue());
-  const [costKind, setCostKind] = useState<VehicleCostKind>("Repair");
+  const [costKind, setCostKind] = useState<VehicleCostKind>("Fuel");
   const [costAmount, setCostAmount] = useState("");
   const [costNote, setCostNote] = useState("");
   const [saving, setSaving] = useState(false);
@@ -235,7 +235,9 @@ export function VehicleSettingsCard({ userId, showTitle = true }: { userId: stri
                   value={costKind}
                   onChange={(event) => setCostKind(event.target.value as VehicleCostKind)}
                 >
-                  {VEHICLE_COST_KINDS.map((kind) => (
+                  {/* Service and repairs are logged in Cars, against the car, and reach
+                      Mileage from there; this ledger keeps the rest. */}
+                  {VEHICLE_COST_KINDS.filter((kind) => kind !== "Maintenance" && kind !== "Repair").map((kind) => (
                     <option key={kind} value={kind}>
                       {kind}
                     </option>
@@ -265,6 +267,13 @@ export function VehicleSettingsCard({ userId, showTitle = true }: { userId: stri
               value={costNote}
               onChange={(event) => setCostNote(event.target.value)}
             />
+            <p className="text-meta text-text-tertiary">
+              Service and repairs go in{" "}
+              <a href="/cars" className="font-medium text-text-secondary underline-offset-2 hover:underline">
+                Cars
+              </a>
+              .
+            </p>
           </div>
         </div>
       ) : null}

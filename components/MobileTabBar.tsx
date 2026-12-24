@@ -299,10 +299,10 @@ export function MobileTabBar({
     >
       <div
         ref={rowRef}
-        className="relative grid grid-cols-5 gap-1"
+        className="relative grid gap-1"
         // Horizontal movement is the bar's; vertical still scrolls the page, so
         // a flick that starts on the bar does not trap the scroll.
-        style={{ touchAction: "pan-y" }}
+        style={{ touchAction: "pan-y", gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={endDrag}
