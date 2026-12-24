@@ -94,6 +94,16 @@ export const CONNECTORS: ConnectorDef[] = [
     kind: "credentials"
   },
   {
+    // Groq: free cloud speech-to-text (Whisper large-v3) for voice messages, so
+    // the home PC does not run the model (Ivan, 2026-12-23). Groq has no OAuth:
+    // the owner creates an API key at console.groq.com and pastes it into
+    // /connect/groq. It is checked against Groq first, then stored encrypted.
+    service: "groq",
+    name: "Groq",
+    detail: "Voice messages to text (free Whisper)",
+    kind: "credentials"
+  },
+  {
     service: "vercel",
     name: "Vercel",
     detail: "Builds and deploys, through the Vercel login on the home PC",
@@ -555,6 +565,27 @@ export async function storeAppleCredentials(admin: SupabaseClient, appleId: stri
     service: "apple",
     account: id,
     access_token_enc: encrypt(`${id}:${pass}`),
+    refresh_token_enc: null,
+    expires_at: null,
+    connected_at: new Date().toISOString(),
+    last_error: null
+  });
+}
+
+/**
+ * Checks a Groq API key (it must list Groq's models) and stores it encrypted.
+ * A wrong key is never saved.
+ */
+export async function storeGroqKey(admin: SupabaseClient, key: string) {
+  const k = key.trim();
+  if (!/^gsk_[A-Za-z0-9]{20,}$/.test(k)) throw new Error("That does not look like a Groq API key (it starts with gsk_).");
+  const response = await fetch("https://api.groq.com/openai/v1/models", { headers: { Authorization: `Bearer ${k}` } });
+  if (response.status === 401 || response.status === 403) throw new Error("Groq did not accept that key. Copy it again.");
+  if (!response.ok) throw new Error(`Groq answered ${response.status}. Try again in a minute.`);
+  await saveRow(admin, {
+    service: "groq",
+    account: `key …${k.slice(-4)}`,
+    access_token_enc: encrypt(k),
     refresh_token_enc: null,
     expires_at: null,
     connected_at: new Date().toISOString(),
