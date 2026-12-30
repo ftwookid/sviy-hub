@@ -46,13 +46,19 @@ export const CONNECTORS: ConnectorDef[] = [
     ].join(" ")
   },
   {
-    // Yana's own Gmail, read-only: the bot finds invoices and receipts in it
-    // and files them on the family Drive (through the "google" connector).
+    // Yana's own Gmail: the bot finds invoices and receipts in it (files them on
+    // the family Drive through the "google" connector), and at her request sorts
+    // her mail and edits her labels and filters.
     service: "google-yana",
     name: "Gmail (Yana)",
-    detail: "Yana's mail, read-only: invoices and receipts",
+    detail: "Yana's mail: receipts, labels and filters",
     kind: "google",
-    scope: ["openid", "email", "https://www.googleapis.com/auth/gmail.readonly"].join(" ")
+    scope: [
+      "openid",
+      "email",
+      "https://www.googleapis.com/auth/gmail.modify",
+      "https://www.googleapis.com/auth/gmail.settings.basic"
+    ].join(" ")
   },
   {
     // Ivan's Google Cloud project (the one that owns the app's OAuth client).
