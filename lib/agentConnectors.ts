@@ -39,6 +39,8 @@ export const CONNECTORS: ConnectorDef[] = [
       "openid",
       "email",
       "https://www.googleapis.com/auth/gmail.modify",
+      // Gmail filters and labels settings (e.g. muting one shared calendar's mails).
+      "https://www.googleapis.com/auth/gmail.settings.basic",
       "https://www.googleapis.com/auth/calendar",
       "https://www.googleapis.com/auth/drive"
     ].join(" ")
