@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { ExternalLink, Mic } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { afterConnectUrl } from "@/lib/connectDone";
 
 /**
  * Connecting Groq for the family bot: free cloud speech-to-text for voice
@@ -32,7 +33,7 @@ export default function ConnectGroqPage() {
       });
       const body = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) throw new Error(body.error || "Could not connect.");
-      window.location.href = "/profile?s=connectors&connector=Groq&status=connected";
+      window.location.href = await afterConnectUrl("groq", "Groq");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not connect.");
       setBusy(false);

@@ -3,6 +3,7 @@ import { createServiceClient } from "@/lib/serverAuth";
 import { exchangeCodeForTokens, verifyOAuthState } from "@/lib/googleDrive";
 import { STATE_PREFIX } from "@/lib/agentConnectors";
 import { finishConnector } from "@/lib/connectorCallback";
+import { SIGNIN_STATE_PREFIX, finishGoogleSignIn } from "@/lib/googleSignIn";
 
 function backTo(request: Request, params: Record<string, string>) {
   const url = new URL("/", new URL(request.url).origin);
@@ -22,6 +23,8 @@ export async function GET(request: Request) {
 
   // The family bot's Google connector shares this registered redirect URI.
   if (state?.startsWith(STATE_PREFIX)) return finishConnector(request);
+  // So does "Continue with Google" (linking in Profile, and signing in).
+  if (state?.startsWith(SIGNIN_STATE_PREFIX)) return finishGoogleSignIn(request);
 
   if (oauthError) {
     return backTo(request, { drive: "error", message: "Google access was declined." });

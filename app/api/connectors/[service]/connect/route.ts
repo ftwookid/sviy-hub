@@ -1,12 +1,7 @@
 import { NextResponse } from "next/server";
 import { authenticateAdmin, createServiceClient } from "@/lib/serverAuth";
 import { connectorsConfigured, consentUrl, findConnector, verifyInvite } from "@/lib/agentConnectors";
-
-function backToProfile(request: Request, params: Record<string, string>) {
-  const url = new URL("/profile", new URL(request.url).origin);
-  Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
-  return NextResponse.redirect(url);
-}
+import { toDonePage } from "@/lib/connectorCallback";
 
 /** From Profile: returns the consent URL for a signed-in admin. */
 export async function POST(request: Request, { params }: { params: { service: string } }) {
@@ -25,19 +20,23 @@ export async function POST(request: Request, { params }: { params: { service: st
   }
 }
 
-/** From a link the bot sent: `?t=<signed invite>` goes straight to the provider. */
+/**
+ * From a link the bot sent: `?t=<signed invite>` goes straight to the provider.
+ * Nobody is signed in to the app here, so a failure ends on the public
+ * /connect/done page, not on Profile behind the sign-in.
+ */
 export async function GET(request: Request, { params }: { params: { service: string } }) {
+  const origin = new URL(request.url).origin;
   const def = findConnector(params.service);
   const token = new URL(request.url).searchParams.get("t") ?? "";
-  if (!def || !verifyInvite(token, params.service)) {
-    return backToProfile(request, { connector: params.service, status: "error", message: "That link is not valid or has expired. Ask the bot for a new one." });
-  }
+  if (!def || !verifyInvite(token, params.service)) return toDonePage(origin, def?.service ?? "", "invalid");
   const admin = createServiceClient();
-  if (!admin) return backToProfile(request, { connector: def.service, status: "error", message: "Server is not configured." });
+  if (!admin) return toDonePage(origin, def.service, "server");
 
   try {
-    return NextResponse.redirect(await consentUrl(admin, def, new URL(request.url).origin, null));
+    return NextResponse.redirect(await consentUrl(admin, def, origin, null));
   } catch (caught) {
-    return backToProfile(request, { connector: def.service, status: "error", message: caught instanceof Error ? caught.message : "Could not start." });
+    console.error("Connector link failed:", caught instanceof Error ? caught.message : caught);
+    return toDonePage(origin, def.service, "failed");
   }
 }

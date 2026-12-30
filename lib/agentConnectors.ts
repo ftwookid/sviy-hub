@@ -278,6 +278,18 @@ export function connectorRedirectUri(origin: string) {
 /** A state value marks itself as a connector state so the shared Google callback can tell. */
 export const STATE_PREFIX = "agc_";
 
+/**
+ * And who started it: `agc_b.` a link the bot sent (nobody signed in, so it
+ * ends on the public /connect/done page), `agc_p.` Profile. base64url has no
+ * dot, so a state minted before these markers can never look like either.
+ */
+const BOT_STATE = `${STATE_PREFIX}b.`;
+const PROFILE_STATE = `${STATE_PREFIX}p.`;
+
+export function stateFromBot(state: string) {
+  return state.startsWith(BOT_STATE);
+}
+
 function sha(value: string) {
   return crypto.createHash("sha256").update(value).digest("hex");
 }
@@ -310,7 +322,7 @@ export async function consentUrl(admin: SupabaseClient, def: ConnectorDef, origi
   if (def.kind === "credentials") {
     return `${origin}/connect/${def.service}?t=${signInvite(def.service, 30)}`;
   }
-  const state = STATE_PREFIX + crypto.randomBytes(24).toString("base64url");
+  const state = (userId ? PROFILE_STATE : BOT_STATE) + crypto.randomBytes(24).toString("base64url");
   const verifier = crypto.randomBytes(32).toString("base64url");
   const challenge = crypto.createHash("sha256").update(verifier).digest("base64url");
   const redirect = def.kind === "google" ? googleRedirectUri(origin) : connectorRedirectUri(origin);
@@ -403,7 +415,13 @@ async function supabaseAccount(accessToken: string) {
   }
 }
 
-/** Finishes a consent: trades the code for tokens and stores them. Returns the service. */
+/** Which service a pending consent is for (to name it on a failure page), without using it up. */
+export async function pendingService(admin: SupabaseClient, state: string) {
+  const { data } = await admin.from("agent_oauth_states").select("service").eq("state_hash", sha(state)).maybeSingle();
+  return (data?.service as string | undefined) ?? "";
+}
+
+/** Finishes a consent: trades the code for tokens and stores them. Returns the service and who started it. */
 export async function completeConsent(admin: SupabaseClient, state: string, code: string) {
   const { data: pending } = await admin
     .from("agent_oauth_states")
@@ -467,7 +485,7 @@ export async function completeConsent(admin: SupabaseClient, state: string, code
     connected_at: new Date().toISOString(),
     last_error: null
   });
-  return def.service;
+  return { service: def.service, startedBy: (pending.user_id as string | null) ?? null };
 }
 
 // ---------------------------------------------------------------- for the bot

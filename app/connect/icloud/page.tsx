@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { NotebookPen } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { afterConnectUrl } from "@/lib/connectDone";
 
 /**
  * Connecting Apple Notes and Reminders for the family bot. They live in
@@ -34,7 +35,7 @@ export default function ConnectIcloudPage() {
       });
       const body = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) throw new Error(body.error || "Could not connect.");
-      window.location.href = "/profile?s=connectors&connector=iCloud%20Notes%20%26%20Reminders&status=connected";
+      window.location.href = await afterConnectUrl("icloud", "iCloud Notes & Reminders");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not connect.");
       setBusy(false);

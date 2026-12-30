@@ -17,6 +17,9 @@ paths:
   - "lib/useDriveConnection.ts"
   - "lib/agentConnectors.ts"
   - "lib/connectorCallback.ts"
+  - "lib/connectDone.ts"
+  - "lib/googleSignIn.ts"
+  - "components/GoogleSignInCard.tsx"
   - "lib/serverAuth.ts"
   - "lib/userLabels.ts"
   - "lib/useAuthUser.ts"
@@ -27,9 +30,9 @@ paths:
 ## Profile screen
 
 A settings list: the account card (nickname, email, Admin chip), then **one
-card of rows** — Receipt archive, Bot connectors, Car (admin only) — each saying
-its current state and opening its own screen with a back arrow. Open section is
-`/profile?s=archive|connectors|car` (old `#car-settings` still opens Car).
+card of rows** — Google sign-in, Receipt archive, Bot connectors, Car (admin
+only) — each saying its current state and opening its own screen with a back
+arrow. Open section is `/profile?s=google|archive|connectors|car` (old `#car-settings` still opens Car).
 Version and Sign out sit underneath.
 
 ## Accounts
@@ -39,6 +42,17 @@ Version and Sign out sit underneath.
 - `/api/users` (authenticated, not role-checked) lists everyone; client side via
   `loadUsers()`, `loadUserLabels()`, `labelFor()`.
 - `profiles.role` cannot be self-promoted (update policy pins `role = 'user'`).
+- "Continue with Google" is for existing accounts only (`lib/googleSignIn.ts`):
+  a signed-in user links their Google account in Profile (row Google sign-in),
+  stored by Google `sub` in `google_sign_in_links` (service role only); the
+  login button signs in a linked one and turns any other away. Google never
+  creates an account. Own OAuth flow on the existing client, through the
+  already-registered `/api/google/callback` (state prefix `gsi_`, HMAC-signed,
+  bound to an HttpOnly cookie, PKCE + nonce, id_token checked against Google's
+  keys). The session: server `generateLink(magiclink)` → `#gsi=<token_hash>`
+  on /login → browser `verifyOtp`, so it lands like a password login.
+  Supabase's own Google provider is not used (its callback is not registered
+  on the OAuth client).
 
 ## One Drive for everyone
 
@@ -61,3 +75,7 @@ Version and Sign out sit underneath.
 `agent_connectors` (encrypted, service role only), `lib/agentConnectors.ts`, the
 `ConnectorsCard` in Profile. A new kind of service is added in
 `lib/agentConnectors.ts`; never by connecting it to a Claude account.
+A consent started from a bot link (state `agc_b.`, nobody signed in) ends on
+the public `/connect/done` page (service name + fixed outcome, nothing from the
+URL as text); one started from Profile (`agc_p.`) returns to Profile. The
+credential forms (/connect/apple, icloud, groq) do the same by session.

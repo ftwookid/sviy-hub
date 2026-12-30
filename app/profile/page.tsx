@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Image from "next/image";
-import { Car, ChevronRight, HardDrive, LogOut, Plug } from "lucide-react";
+import { Car, ChevronRight, HardDrive, KeyRound, LogOut, Plug } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/PageHeader";
@@ -10,6 +10,7 @@ import { AppLoading, SetupNotice } from "@/components/SetupNotice";
 import { DriveArchiveCard } from "@/components/expenses/DriveArchiveCard";
 import { VehicleSettingsCard } from "@/components/VehicleSettingsCard";
 import { ConnectorsCard, type Connector } from "@/components/ConnectorsCard";
+import { GoogleSignInCard, type GoogleSignInStatus } from "@/components/GoogleSignInCard";
 import { DetailHeader } from "@/components/health/primitives";
 import { authedFetch } from "@/lib/apiClient";
 import { cn } from "@/lib/cn";
@@ -18,9 +19,10 @@ import { useAuthUser } from "@/lib/useAuthUser";
 import { useDriveConnection } from "@/lib/useDriveConnection";
 import versionData from "@/version.json";
 
-type Section = "archive" | "connectors" | "car";
+type Section = "google" | "archive" | "connectors" | "car";
 
 const TITLES: Record<Section, string> = {
+  google: "Google sign-in",
   archive: "Receipt archive",
   connectors: "Bot connectors",
   car: "Car"
@@ -45,6 +47,7 @@ export default function ProfilePage() {
   const [nickname, setNickname] = useState("");
   const [pendingDriveCount, setPendingDriveCount] = useState(0);
   const [connectors, setConnectors] = useState<Connector[] | null>(null);
+  const [googleSignIn, setGoogleSignIn] = useState<GoogleSignInStatus | "error" | null>(null);
   const [car, setCar] = useState<{ mpg: number | null; fuelPrice: number | null } | null>(null);
   const drive = useDriveConnection();
 
@@ -52,7 +55,7 @@ export default function ProfilePage() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const s = params.get("s");
-    if (s === "archive" || s === "connectors" || s === "car") setSection(s);
+    if (s === "google" || s === "archive" || s === "connectors" || s === "car") setSection(s);
     else if (params.get("connector") || params.get("status")) setSection("connectors");
     else if (window.location.hash === "#car-settings") setSection("car");
   }, []);
@@ -79,12 +82,12 @@ export default function ProfilePage() {
     setNickname((profile.data as { nickname?: string } | null)?.nickname ?? "");
     const v = (vehicle.data as Array<{ mpg: number | null; fuel_price: number | null }> | null)?.[0];
     setCar(v ? { mpg: v.mpg != null ? Number(v.mpg) : null, fuelPrice: v.fuel_price != null ? Number(v.fuel_price) : null } : { mpg: null, fuelPrice: null });
-    try {
-      const body = await authedFetch<{ connectors: Connector[] }>("/api/connectors");
-      setConnectors(body.connectors);
-    } catch {
-      setConnectors([]);
-    }
+    const [connectorList, google] = await Promise.all([
+      authedFetch<{ connectors: Connector[] }>("/api/connectors").catch(() => null),
+      authedFetch<GoogleSignInStatus>("/api/google/signin/link").catch(() => "error" as const)
+    ]);
+    setConnectors(connectorList?.connectors ?? []);
+    setGoogleSignIn(google);
   }, [user]);
 
   useEffect(() => {
@@ -112,6 +115,7 @@ export default function ProfilePage() {
     return (
       <AppShell user={user}>
         <DetailHeader title={TITLES[section]} onBack={() => open(null)} />
+        {section === "google" ? <GoogleSignInCard /> : null}
         {section === "archive" ? <DriveArchiveCard pendingCount={pendingDriveCount} isAdmin={isAdmin} /> : null}
         {section === "connectors" ? <ConnectorsCard isAdmin={isAdmin} /> : null}
         {section === "car" ? <VehicleSettingsCard userId={user.id} showTitle={false} /> : null}
@@ -121,6 +125,7 @@ export default function ProfilePage() {
 
   const archiveStatus = archiveSummary(drive, pendingDriveCount);
   const connectorStatus = connectorSummary(connectors);
+  const googleStatus = googleSignInSummary(googleSignIn);
   const carStatus = car
     ? car.mpg != null || car.fuelPrice != null
       ? [car.mpg != null ? `${car.mpg} mpg` : null, car.fuelPrice != null ? `$${car.fuelPrice.toFixed(2)} a gallon` : null]
@@ -152,6 +157,7 @@ export default function ProfilePage() {
         </section>
 
         <nav aria-label="Settings" className="overflow-hidden rounded-[20px] border border-border bg-surface shadow-card">
+          <SettingsRow icon={KeyRound} title="Google sign-in" status={googleStatus} onClick={() => open("google")} />
           <SettingsRow
             icon={HardDrive}
             title="Receipt archive"
@@ -243,6 +249,13 @@ function archiveSummary(drive: ReturnType<typeof useDriveConnection>, pending: n
   if (c.lastSyncError) return { text: "Last sync failed", tone: "warn" };
   if (pending > 0) return { text: `${pending} receipt${pending === 1 ? "" : "s"} waiting · ${c.rootFolderName ?? "Drive"}`, tone: "warn" };
   return { text: `Up to date · folder ${c.rootFolderName ?? "Drive"}`, tone: "ok" };
+}
+
+function googleSignInSummary(value: GoogleSignInStatus | "error" | null): Status {
+  if (value === null) return null;
+  if (value === "error") return { text: "Could not load", tone: "warn" };
+  if (value.linked) return { text: `Linked · ${value.email ?? "Google account"}`, tone: "ok" };
+  return { text: "Not linked", tone: "muted" };
 }
 
 function connectorSummary(list: Connector[] | null): Status {
